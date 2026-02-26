@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>gRPC vs REST — Performans Karşılaştırması</title>
+
+    <!-- Bootstrap 5 CDN — Hızlı, responsive UI için -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Chart.js CDN — Bar chart görselleştirmesi için -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+
+    <style>
+        :root {
+            --rest-color: #FF6B6B;
+            --rest-color-alpha: rgba(255, 107, 107, 0.8);
+            --grpc-color: #4ECDC4;
+            --grpc-color-alpha: rgba(78, 205, 196, 0.8);
+            --win-grpc: #4ECDC4;
+            --win-rest: #FF6B6B;
+            --dark-bg: #1a1a2e;
+            --card-bg: #16213e;
+            --card-border: #0f3460;
+        }
+
+        body {
+            background: var(--dark-bg);
+            color: #e0e0e0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+
+        .hero {
+            background: linear-gradient(135deg, #0f3460 0%, #16213e 50%, #1a1a2e 100%);
+            padding: 2.5rem 0;
+            border-bottom: 1px solid var(--card-border);
+        }
+
+        .hero h1 { font-size: 2.2rem; font-weight: 700; }
+        .hero .subtitle { color: #8892a4; font-size: 0.95rem; }
+
+        .protocol-badge {
+            display: inline-block;
+            padding: 0.2rem 0.7rem;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+        .badge-rest  { background: rgba(255,107,107,0.15); color: var(--rest-color);  border: 1px solid var(--rest-color); }
+        .badge-grpc  { background: rgba(78,205,196,0.15);  color: var(--grpc-color);  border: 1px solid var(--grpc-color); }
+        .badge-winner-grpc { background: rgba(78,205,196,0.2); color: var(--grpc-color); border: 1px solid var(--grpc-color); padding: 0.3rem 0.8rem; border-radius: 20px; font-weight: 700; }
+        .badge-winner-rest { background: rgba(255,107,107,0.2); color: var(--rest-color); border: 1px solid var(--rest-color); padding: 0.3rem 0.8rem; border-radius: 20px; font-weight: 700; }
+
+        .card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; }
+        .card-header { background: transparent; border-bottom: 1px solid var(--card-border); }
+
+        .metric-value { font-size: 1.6rem; font-weight: 700; }
+        .metric-label { font-size: 0.75rem; color: #8892a4; text-transform: uppercase; letter-spacing: 0.05em; }
+
+        .metric-rest  { color: var(--rest-color); }
+        .metric-grpc  { color: var(--grpc-color); }
+
+        .progress-bar-rest  { background: var(--rest-color); }
+        .progress-bar-grpc  { background: var(--grpc-color); }
+
+        .chart-container { position: relative; height: 320px; }
+
+        .status-bar {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            padding: 0.75rem 1.25rem;
+            font-size: 0.9rem;
+        }
+
+        .table-benchmark th { color: #8892a4; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; border-color: var(--card-border); }
+        .table-benchmark td { border-color: var(--card-border); vertical-align: middle; }
+        .table-benchmark tr:hover td { background: rgba(15, 52, 96, 0.4); }
+
+        .winner-row td:first-child { border-left: 3px solid var(--grpc-color); }
+        .winner-rest-row td:first-child { border-left: 3px solid var(--rest-color); }
+
+        .btn-start {
+            background: linear-gradient(135deg, #4ECDC4, #44a39b);
+            border: none; color: #fff; font-weight: 600;
+            padding: 0.75rem 2.5rem; font-size: 1.05rem;
+            border-radius: 8px; transition: all 0.2s;
+        }
+        .btn-start:hover  { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(78,205,196,0.4); color: #fff; }
+        .btn-start:disabled { opacity: 0.6; transform: none; }
+
+        .spinner-container { display: flex; align-items: center; gap: 0.5rem; }
+
+        .advantage-bar {
+            height: 6px; border-radius: 3px;
+            background: linear-gradient(90deg, var(--grpc-color), rgba(78,205,196,0.3));
+        }
+
+        #resultsSection { display: none; }
+
+        .section-title { color: #8892a4; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 1rem; }
+
+        .config-item { font-size: 0.85rem; color: #8892a4; }
+        .config-value { color: #e0e0e0; font-weight: 600; }
+
+        .winner-summary-card {
+            background: linear-gradient(135deg, rgba(78,205,196,0.1), rgba(15,52,96,0.5));
+            border: 1px solid rgba(78,205,196,0.3);
+        }
+
+        .scenario-name { font-weight: 600; color: #e0e0e0; }
+        .scenario-desc { font-size: 0.78rem; color: #8892a4; }
+    </style>
+</head>
+<body>
+
+<!-- ===== HERO BAŞLIK ===== -->
+<div class="hero">
+    <div class="container">
+        <div class="row align-items-center">
+            <div class="col-md-8">
+                <h1>
+                    <span class="badge-rest protocol-badge me-2">REST</span>
+                    <span style="color:#8892a4">vs</span>
+                    <span class="badge-grpc protocol-badge ms-2">gRPC</span>
+
+
+                    <span style="font-size:1.5rem; color:#e0e0e0">Performans Karşılaştırması</span>
+                </h1>
+                <p class="subtitle mt-2">
+                    Aynı microservis içinde <strong style="color:#e0e0e0">HTTP/1.1 + JSON</strong> ile
+                    <strong style="color:#e0e0e0">HTTP/2 + Protobuf</strong> protokollerinin gerçek dünya benchmark'ı.
+                    4 farklı senaryo: Latency, Throughput, Write ve Concurrency.
+                </p>
+            </div>
+            <div class="col-md-4 text-end">
+                <button id="startBtn" class="btn btn-start" onclick="startBenchmark()">
+                    <i class="bi bi-play-fill me-2"></i> Benchmark Başlat
+                </button>
+                <div class="mt-2 subtitle" id="etaNote" style="display:none">
+                    <i class="bi bi-clock me-1"></i> Tahmini süre: ~3-5 dakika
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container py-4">
+
+    <!-- ===== DURUM BAR ===== -->
+    <div class="status-bar mb-4" id="statusBar">
+        <div class="d-flex align-items-center gap-3">
+            <div id="statusIcon"><i class="bi bi-info-circle text-secondary"></i></div>
+            <div id="statusText" class="flex-grow-1">
+                Benchmark henüz başlatılmadı. "Benchmark Başlat" butonuna tıklayın.
+            </div>
+            <div id="progressSpinner" style="display:none">
+                <div class="spinner-border spinner-border-sm text-info" role="status"></div>
+            </div>
+        </div>
+        <!-- İlerleme çubuğu -->
+        <div class="progress mt-2" style="height:3px; display:none" id="progressBar">
+            <div class="progress-bar progress-bar-striped progress-bar-animated bg-info" style="width:0%" id="progressBarFill"></div>
+        </div>
+    </div>
+
+    <!-- ===== SONUÇLAR BÖLÜMÜ ===== -->
+    <div id="resultsSection">
+
+        <!-- GENEL ÖZET -->
+        <div class="row mb-4" id="summaryRow">
+            <div class="col-12">
+                <p class="section-title"><i class="bi bi-trophy me-1"></i> Genel Özet</p>
+            </div>
+            <!-- Özet kartları dynamic olarak doldurulacak -->
+            <div id="summaryCards" class="row g-3"></div>
+        </div>
+
+        <!-- DETAYLI TABLO -->
+        <div class="card mb-4">
+            <div class="card-header py-3">
+                <h6 class="mb-0"><i class="bi bi-table me-2"></i>Senaryo Bazlı Detaylı Karşılaştırma</h6>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-benchmark table-dark mb-0" id="detailTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-3" style="width:22%">Senaryo</th>
+                                <th>Protokol</th>
+                                <th>Ort. Latency</th>
+                                <th>Min</th>
+                                <th>Max</th>
+                                <th>P95</th>
+                                <th>P99</th>
+                                <th>Req/sn</th>
+                                <th>Kazanan</th>
+                            </tr>
+                        </thead>
+                        <tbody id="detailTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- CHART SATIRI -->
+        <div class="row g-4 mb-4">
+            <!-- Latency Karşılaştırma Bar Chart -->
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h6 class="mb-0"><i class="bi bi-bar-chart me-2"></i>Ortalama Latency Karşılaştırması (ms)</h6>
+                        <small class="text-muted">Düşük = Daha İyi</small>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="latencyChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Throughput Karşılaştırma Bar Chart -->
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h6 class="mb-0"><i class="bi bi-speedometer2 me-2"></i>Throughput Karşılaştırması (req/sn)</h6>
+                        <small class="text-muted">Yüksek = Daha İyi</small>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="throughputChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- P99 TAIL LATENCY CHART -->
+        <div class="row g-4 mb-4">
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header py-3">
+                        <h6 class="mb-0"><i class="bi bi-graph-up me-2"></i>P99 Tail Latency Karşılaştırması (ms)</h6>
+                        <small class="text-muted">P99 = İsteklerin %99'unun bu süreden kısa sürdüğü değer — "worst case"</small>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="p99Chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Benchmark Konfigürasyon Bilgisi -->
+            <div class="col-lg-4">
+                <div class="card h-100">
+                    <div class="card-header py-3">
+                        <h6 class="mb-0"><i class="bi bi-gear me-2"></i>Benchmark Yapılandırması</h6>
+                    </div>
+                    <div class="card-body" id="configPanel">
+                        <p class="text-muted small">Sonuçlar yüklenince görüntülenir.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /resultsSection -->
+
+    <!-- GERÇEKLEŞMEMİŞ/BEKLENİYOR DURUMU -->
+    <div id="waitingSection" class="text-center py-5">
+        <i class="bi bi-play-circle" style="font-size:4rem; color:#0f3460"></i>
+        <p class="mt-3 text-secondary">Benchmark başlatmak için yukarıdaki butona tıklayın.</p>
+        <p class="text-secondary" style="font-size:0.85rem">
+            Süreç şunları test edecek:
+
+            4 senaryo × 2 protokol × 500 iterasyon + 100 warm-up = ~5.000 HTTP + 5.000 gRPC çağrısı
+        </p>
+    </div>
+
+</div><!-- /container -->
+
+<footer class="text-center py-3 mt-4" style="border-top:1px solid var(--card-border); color:#444">
+    <small>gRPC vs REST Performance Benchmark — Spring Boot 3 · Java 17 · Protobuf 3</small>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+// =========================================================================
+// DURUM YÖNETİMİ
+// =========================================================================
+
+let pollingTimer  = null;   // Status polling zamanlayıcısı
+let latencyChart  = null;   // Chart.js latency instance
+let throughputChart = null; // Chart.js throughput instance
+let p99Chart      = null;   // Chart.js p99 instance
+let progressStep  = 0;      // Progress bar animasyonu için
+
+const SCENARIOS = [
+    "Tek Ürün GET (Latency)",
+    "1000 Ürün Listesi (Throughput)",
+    "Yeni Ürün Oluşturma (Write)",
+    "50 Eşzamanlı İstek (Concurrency)"
+];
+
+// =========================================================================
+// BENCHMARK BAŞLATMA
+// =========================================================================
+
+async function startBenchmark() {
+    const btn = document.getElementById('startBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Başlatılıyor...';
+
+    document.getElementById('etaNote').style.display = 'block';
+    document.getElementById('progressBar').style.display = 'block';
+    document.getElementById('progressSpinner').style.display = 'block';
+    document.getElementById('resultsSection').style.display = 'none';
+    document.getElementById('waitingSection').style.display = 'none';
+
+    // Progress bar animasyonunu başlat
+    progressStep = 0;
+    animateProgress();
+
+    try {
+        const response = await fetch('/benchmark/run', { method: 'POST' });
+        const data = await response.json();
+
+        if (response.status === 409) {
+            // Zaten çalışıyor
+            setStatus('warning', data.message, false);
+        } else {
+            // Başlatıldı — polling başlat
+            setStatus('info', 'Benchmark çalışıyor...', true);
+            startPolling();
+        }
+    } catch (err) {
+        setStatus('danger', 'Bağlantı hatası: ' + err.message, false);
+        resetButton();
+    }
+}
+
+// =========================================================================
+// STATUS POLLING — Her 2 saniyede bir durumu kontrol et
+// =========================================================================
+
+function startPolling() {
+    if (pollingTimer) clearInterval(pollingTimer);
+    pollingTimer = setInterval(checkStatus, 2000);
+}
+
+async function checkStatus() {
+    try {
+        const response = await fetch('/benchmark/status');
+        const data = await response.json();
+
+        setStatus('info', data.status, data.running);
+
+        if (!data.running && data.hasResults) {
+            // Benchmark tamamlandı — sonuçları yükle
+            clearInterval(pollingTimer);
+            setStatus('success', '✓ Benchmark tamamlandı! Sonuçlar yükleniyor...', false);
+            await loadResults();
+            resetButton();
+        } else if (!data.running && !data.hasResults) {
+            // Hata durumu
+            clearInterval(pollingTimer);
+            resetButton();
+        }
+    } catch (err) {
+        console.error('Status polling hatası:', err);
+    }
+}
+
+// =========================================================================
+// SONUÇLARI YÜKLE
+// =========================================================================
+
+async function loadResults() {
+    try {
+        const response = await fetch('/benchmark/results');
+        if (response.status === 204) {
+            setStatus('warning', 'Sonuç bulunamadı.', false);
+            return;
+        }
+
+        const report = await response.json();
+        renderResults(report);
+
+    } catch (err) {
+        setStatus('danger', 'Sonuçlar yüklenirken hata: ' + err.message, false);
+    }
+}
+
+// =========================================================================
+// SONUÇLARI RENDER ET
+// =========================================================================
+
+function renderResults(report) {
+    document.getElementById('waitingSection').style.display = 'none';
+    document.getElementById('resultsSection').style.display = 'block';
+    document.getElementById('progressBar').style.display = 'none';
+    document.getElementById('etaNote').style.display = 'none';
+
+    // Özet kartları
+    renderSummaryCards(report.scenarioComparisons);
+
+    // Detay tablosu
+    renderDetailTable(report.scenarioComparisons);
+
+    // Chart'lar
+    renderCharts(report.scenarioComparisons);
+
+    // Konfigürasyon paneli
+    renderConfig(report.config, report.totalDurationMs);
+
+    // Status güncelle
+    setStatus('success', '✓ Benchmark tamamlandı! Toplam süre: ' + formatDuration(report.totalDurationMs), false);
+}
+
+// =========================================================================
+// ÖZET KARTLARI
+// =========================================================================
+
+function renderSummaryCards(comparisons) {
+    const container = document.getElementById('summaryCards');
+    container.innerHTML = '';
+
+    comparisons.forEach(comp => {
+        const isGrpcWinner = comp.winner === 'gRPC';
+        const winnerClass  = isGrpcWinner ? 'badge-winner-grpc' : 'badge-winner-rest';
+        const winnerIcon   = isGrpcWinner ? '⚡' : '🌐';
+        const advantageAbs = Math.abs(comp.grpcSpeedAdvantagePercent).toFixed(0);
+
+        container.innerHTML += `
+            <div class="col-md-6 col-xl-3">
+                <div class="card h-100 ${isGrpcWinner ? 'winner-row' : 'winner-rest-row'}" style="border-color:${isGrpcWinner ? 'rgba(78,205,196,0.3)' : 'rgba(255,107,107,0.3)'}">
+                    <div class="card-body p-3">
+                        <div class="scenario-name mb-1">${comp.scenario}</div>
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <span class="${winnerClass}">${winnerIcon} ${comp.winner} Kazandı</span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <div class="metric-label">REST</div>
+                                <div class="metric-rest" style="font-size:1.1rem; font-weight:700">
+                                    ${comp.restMetrics.avgLatencyMs.toFixed(2)}<small>ms</small>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="metric-label">gRPC</div>
+                                <div class="metric-grpc" style="font-size:1.1rem; font-weight:700">
+                                    ${comp.grpcMetrics.avgLatencyMs.toFixed(2)}<small>ms</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-2 small" style="color:#8892a4">
+                            ${comp.winnerDescription}
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+    });
+}
+
+// =========================================================================
+// DETAY TABLOSU
+// =========================================================================
+
+function renderDetailTable(comparisons) {
+    const tbody = document.getElementById('detailTableBody');
+    tbody.innerHTML = '';
+
+    comparisons.forEach(comp => {
+        const isGrpcWinner = comp.winner === 'gRPC';
+
+        // REST satırı
+        tbody.innerHTML += `
+            <tr class="${isGrpcWinner ? '' : 'winner-rest-row'}">
+                <td rowspan="2" class="ps-3 align-middle" style="border-right:1px solid var(--card-border)">
+                    <div class="scenario-name">${comp.scenario}</div>
+                </td>
+                <td><span class="badge-rest protocol-badge">REST</span></td>
+                <td class="metric-rest">${comp.restMetrics.avgLatencyMs.toFixed(3)} ms</td>
+                <td>${comp.restMetrics.minLatencyMs.toFixed(3)} ms</td>
+                <td>${comp.restMetrics.maxLatencyMs.toFixed(2)} ms</td>
+                <td>${comp.restMetrics.p95LatencyMs.toFixed(3)} ms</td>
+                <td>${comp.restMetrics.p99LatencyMs.toFixed(3)} ms</td>
+                <td>${comp.restMetrics.requestsPerSecond.toFixed(0)}</td>
+                <td rowspan="2" class="align-middle" style="border-left:1px solid var(--card-border)">
+                    <span class="${isGrpcWinner ? 'badge-winner-grpc' : 'badge-winner-rest'}">${comp.winnerDescription}</span>
+                </td>
+            </tr>
+            <tr class="${isGrpcWinner ? 'winner-row' : ''}">
+                <td><span class="badge-grpc protocol-badge">gRPC</span></td>
+                <td class="metric-grpc">${comp.grpcMetrics.avgLatencyMs.toFixed(3)} ms</td>
+                <td>${comp.grpcMetrics.minLatencyMs.toFixed(3)} ms</td>
+                <td>${comp.grpcMetrics.maxLatencyMs.toFixed(2)} ms</td>
+                <td>${comp.grpcMetrics.p95LatencyMs.toFixed(3)} ms</td>
+                <td>${comp.grpcMetrics.p99LatencyMs.toFixed(3)} ms</td>
+                <td>${comp.grpcMetrics.requestsPerSecond.toFixed(0)}</td>
+            </tr>`;
+    });
+}
+
+// =========================================================================
+// CHART.JS GRAFİKLERİ
+// =========================================================================
+
+function renderCharts(comparisons) {
+    const labels   = comparisons.map(c => c.scenario);
+    const restAvgs = comparisons.map(c => +c.restMetrics.avgLatencyMs.toFixed(3));
+    const grpcAvgs = comparisons.map(c => +c.grpcMetrics.avgLatencyMs.toFixed(3));
+    const restRps  = comparisons.map(c => +c.restMetrics.requestsPerSecond.toFixed(0));
+    const grpcRps  = comparisons.map(c => +c.grpcMetrics.requestsPerSecond.toFixed(0));
+    const restP99  = comparisons.map(c => +c.restMetrics.p99LatencyMs.toFixed(3));
+    const grpcP99  = comparisons.map(c => +c.grpcMetrics.p99LatencyMs.toFixed(3));
+
+    const chartDefaults = {
+        plugins: {
+            legend: { labels: { color: '#e0e0e0' } }
+        },
+        scales: {
+            x: { ticks: { color: '#8892a4' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+            y: { ticks: { color: '#8892a4' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+        },
+        responsive: true,
+        maintainAspectRatio: false
+    };
+
+    // Eski chart'ları yok et
+    if (latencyChart)   { latencyChart.destroy(); }
+    if (throughputChart){ throughputChart.destroy(); }
+    if (p99Chart)       { p99Chart.destroy(); }
+
+    // Latency Chart (düşük = iyi)
+    latencyChart = new Chart(document.getElementById('latencyChart'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'REST (ms)', data: restAvgs, backgroundColor: 'rgba(255,107,107,0.7)', borderColor: '#FF6B6B', borderWidth: 1 },
+                { label: 'gRPC (ms)', data: grpcAvgs, backgroundColor: 'rgba(78,205,196,0.7)',  borderColor: '#4ECDC4', borderWidth: 1 }
+            ]
+        },
+        options: { ...chartDefaults }
+    });
+
+    // Throughput Chart (yüksek = iyi)
+    throughputChart = new Chart(document.getElementById('throughputChart'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'REST (req/sn)', data: restRps, backgroundColor: 'rgba(255,107,107,0.7)', borderColor: '#FF6B6B', borderWidth: 1 },
+                { label: 'gRPC (req/sn)', data: grpcRps, backgroundColor: 'rgba(78,205,196,0.7)',  borderColor: '#4ECDC4', borderWidth: 1 }
+            ]
+        },
+        options: { ...chartDefaults }
+    });
+
+    // P99 Tail Latency Chart
+    p99Chart = new Chart(document.getElementById('p99Chart'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'REST P99 (ms)', data: restP99, backgroundColor: 'rgba(255,107,107,0.5)', borderColor: '#FF6B6B', borderWidth: 1 },
+                { label: 'gRPC P99 (ms)', data: grpcP99, backgroundColor: 'rgba(78,205,196,0.5)',  borderColor: '#4ECDC4', borderWidth: 1 }
+            ]
+        },
+        options: { ...chartDefaults }
+    });
+}
+
+// =========================================================================
+// KONFİGÜRASYON PANELİ
+// =========================================================================
+
+function renderConfig(config, totalMs) {
+    const panel = document.getElementById('configPanel');
+    panel.innerHTML = `
+        <div class="config-item mb-2">
+            <div class="metric-label mb-1">Toplam Benchmark Süresi</div>
+            <div class="config-value">${formatDuration(totalMs)}</div>
+        </div>
+        <hr style="border-color:var(--card-border)">
+        <div class="config-item mb-2">
+            <div>Warm-up iterasyon: <span class="config-value">${config.warmupIterations}</span></div>
+            <div>Ölçüm iterasyon: <span class="config-value">${config.iterations}</span></div>
+            <div>Concurrent thread: <span class="config-value">${config.concurrentThreads}</span></div>
+        </div>
+        <hr style="border-color:var(--card-border)">
+        <div class="config-item">
+            <div>JVM: <span class="config-value">${config.jvmVersion}</span></div>
+            <div>CPU çekirdek: <span class="config-value">${config.availableProcessors}</span></div>
+        </div>
+    `;
+}
+
+// =========================================================================
+// YARDIMCI FONKSİYONLAR
+// =========================================================================
+
+function setStatus(type, message, spinning) {
+    const icons = { info: '⏳', success: '✅', warning: '⚠️', danger: '❌' };
+    document.getElementById('statusText').textContent = message;
+    document.getElementById('statusIcon').textContent = icons[type] || 'ℹ️';
+    document.getElementById('progressSpinner').style.display = spinning ? 'block' : 'none';
+}
+
+function resetButton() {
+    const btn = document.getElementById('startBtn');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-play-fill me-2"></i> Yeniden Çalıştır';
+}
+
+function formatDuration(ms) {
+    if (ms < 1000)       return ms + ' ms';
+    if (ms < 60000)      return (ms / 1000).toFixed(1) + ' sn';
+    return Math.floor(ms / 60000) + ' dk ' + Math.floor((ms % 60000) / 1000) + ' sn';
+}
+
+// Progress bar animasyonu — gerçek ilerleme değil, görsel geri bildirim için
+function animateProgress() {
+    const STEP_DURATIONS = [  // Her adım tahmini süre (ms)
+        { label: "REST: Tek GET warm-up...",      duration: 15000 },
+        { label: "REST: Tek GET ölçümü...",        duration: 10000 },
+        { label: "gRPC: Tek GET ölçümü...",        duration: 10000 },
+        { label: "REST: Bulk liste warm-up...",    duration: 20000 },
+        { label: "REST: Bulk liste ölçümü...",     duration: 20000 },
+        { label: "gRPC: Bulk liste ölçümü...",     duration: 20000 },
+        { label: "REST: POST create ölçümü...",    duration: 15000 },
+        { label: "gRPC: POST create ölçümü...",    duration: 12000 },
+        { label: "REST: Concurrent istekler...",   duration: 20000 },
+        { label: "gRPC: Concurrent istekler...",   duration: 15000 },
+    ];
+}
+
+// JSON null-safe yardımcısı — backend'den gelen sayıları güvenli format eder
+function fmt(val, decimals = 2) {
+    if (val === null || val === undefined) return '-';
+    return Number(val).toFixed(decimals);
+}
+</script>
+
+</body>
+</html>

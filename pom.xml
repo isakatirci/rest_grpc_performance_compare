@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.2.5</version>
+		<relativePath/>
+	</parent>
+	<groupId>com.isakatirci</groupId>
+	<artifactId>rest-grpc-performance-compare</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<name>rest-grpc-performance-compare</name>
+	<description>Rest API ve gRPC Mimari Stillerinin Karsılastırılması  Enterprise Grade Performance Benchmark</description>
+
+	<properties>
+		<java.version>17</java.version>
+		<!-- gRPC ve Protobuf surum sabitleri  tum bagımlılıkların birbiriyle uyumlu olması icin merkezi yonetim -->
+		<grpc.version>1.62.2</grpc.version>
+		<protobuf.version>3.25.3</protobuf.version>
+		<protobuf-plugin.version>0.6.1</protobuf-plugin.version>
+		<grpc-spring-boot-starter.version>3.0.0.RELEASE</grpc-spring-boot-starter.version>
+		<!-- skipProto: mvnw compile/spring-boot:run -DskipProto=true ile proto derlemeyi atla -->
+		<!-- Windows'ta protoc-dependencies temp dizin cakismasini onler -->
+		<skipProto>false</skipProto>
+	</properties>
+
+	<dependencies>
+
+		<!-- ===== WEB / REST KATMANI ===== -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+
+		<!-- ===== gRPC KATMANI ===== -->
+
+		<!-- grpc-spring-boot-starter: @GrpcService ve @GrpcClient anotasyonlarini aktive eder -->
+		<dependency>
+			<groupId>net.devh</groupId>
+			<artifactId>grpc-spring-boot-starter</artifactId>
+			<version>${grpc-spring-boot-starter.version}</version>
+		</dependency>
+
+		<!-- grpc-netty-shaded: HTTP/2 transport katmanı  Spring Netty ile catısma olmaz -->
+		<dependency>
+			<groupId>io.grpc</groupId>
+			<artifactId>grpc-netty-shaded</artifactId>
+			<version>${grpc.version}</version>
+		</dependency>
+
+		<!-- grpc-protobuf: gRPC mesajlarının binary Protobuf formatında serializasyonu -->
+		<dependency>
+			<groupId>io.grpc</groupId>
+			<artifactId>grpc-protobuf</artifactId>
+			<version>${grpc.version}</version>
+		</dependency>
+
+		<!-- grpc-stub: Blocking/async client stub'ları saglar -->
+		<dependency>
+			<groupId>io.grpc</groupId>
+			<artifactId>grpc-stub</artifactId>
+			<version>${grpc.version}</version>
+		</dependency>
+
+		<!-- protobuf-java: .proto'dan uretilen Java sınıflarının runtime'ı -->
+		<dependency>
+			<groupId>com.google.protobuf</groupId>
+			<artifactId>protobuf-java</artifactId>
+			<version>${protobuf.version}</version>
+		</dependency>
+
+		<!-- javax.annotation-api: protoc uretilen kodda @Generated icin gerekli (Java 11+'da kaldırıldı) -->
+		<dependency>
+			<groupId>javax.annotation</groupId>
+			<artifactId>javax.annotation-api</artifactId>
+			<version>1.3.2</version>
+		</dependency>
+
+		<!-- ===== YARDIMCI KUTUPHANELER ===== -->
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
+
+		<!-- ===== TEST KATMANI ===== -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<extensions>
+			<!-- os-maven-plugin: Windows/Linux/Mac tespiti  protoc dogru binary'yi indirir -->
+			<extension>
+				<groupId>kr.motd.maven</groupId>
+				<artifactId>os-maven-plugin</artifactId>
+				<version>1.7.1</version>
+			</extension>
+		</extensions>
+
+		<plugins>
+			<!--
+            protobuf-maven-plugin: generate-sources fazında calısır.
+            src/main/proto/product.proto filen iki adımda Java'ya donusturur:
+            1) compile   target/generated-sources/protobuf/java/    (POJO message sınıfları)
+            2) compile-custom  target/generated-sources/protobuf/grpc-java/ (service stub'ları)
+            -->
+			<plugin>
+				<groupId>org.xolstice.maven.plugins</groupId>
+				<artifactId>protobuf-maven-plugin</artifactId>
+				<version>${protobuf-plugin.version}</version>
+				<configuration>
+					<protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+					<pluginId>grpc-java</pluginId>
+					<pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
+					<protoSourceRoot>${project.basedir}/src/main/proto</protoSourceRoot>
+					<!-- skip: mvnw compile -DskipProto=true ile protokol derlemesini atlar -->
+					<!-- Bu, Windows'taki protoc-dependencies temp dizin kilitleme sorununu cozar -->
+					<skip>${skipProto}</skip>
+				</configuration>
+				<executions>
+					<execution>
+						<goals>
+							<goal>compile</goal>
+							<goal>compile-custom</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+							<!-- version: spring-boot-starter-parent'in yonettigi lombok.version property'sinden gelir -->
+							<version>${lombok.version}</version>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+
+			<!--
+            build-helper-maven-plugin: Proto kaynak köklerini her zaman compile path'e ekler.
+            skipProto=true olduğunda protobuf plugin kaynak köklerini eklemiyor.
+            Bu plugin, derleme öncesinde generated-sources dizinlerini her zaman ekler.
+            -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>add-proto-sources</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>add-source</goal>
+						</goals>
+						<configuration>
+							<sources>
+								<source>${project.build.directory}/generated-sources/protobuf/java</source>
+								<source>${project.build.directory}/generated-sources/protobuf/grpc-java</source>
+							</sources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
+
+		</plugins>
+	</build>
+
+</project>

@@ -1,0 +1,103 @@
+// =============================================================
+// product.proto — gRPC servis ve mesaj tanımları
+//
+// Bu dosya Maven build sırasında protobuf-maven-plugin tarafından
+// otomatik Java sınıflarına derlenir:
+//   target/generated-sources/protobuf/java/        → Message sınıfları
+//   target/generated-sources/protobuf/grpc-java/   → Service stub'ları
+//
+// REST API'nin JSON kullandığı yerde bu dosya, gRPC'nin
+// binary Protobuf formatını tanımlar. İşte performans farkının
+// özü burada: Protobuf JSON'a kıyasla ~3-10x daha küçük payload
+// ve çok daha hızlı serializasyon/deserializasyon sağlar.
+// =============================================================
+
+syntax = "proto3";
+
+// Java paket ayarları
+option java_package = "com.isakatirci.rest_grpc_performance_compare.grpc.generated";
+option java_outer_classname = "ProductServiceProto";
+// Her mesaj tipi ayrı bir .java dosyasına üretilsin → daha temiz kod yapısı
+option java_multiple_files = true;
+
+package product;
+
+// =============================================================
+// MESSAGE TANIMLARI
+//
+// Protobuf field numaraları (1, 2, 3...) binary encoding sırasında
+// kullanılır. JSON'daki string key'lerin aksine sadece birkaç bit
+// yer kaplar — bu, payload boyutunu dramatik şekilde küçültür.
+//
+// Field numaraları bir kez belirlendikten sonra değiştirilmemeli!
+// Hayatta kalan servislerle geriye dönük uyumluluk bozulur.
+// =============================================================
+
+// Tek bir ürünü temsil eden mesaj
+// REST karşılığı: ProductResponseDto
+message ProductMessage {
+  int64  id          = 1;  // Benzersiz ürün kimliği
+  string name        = 2;  // Ürün adı
+  double price       = 3;  // Fiyat (TL)
+  string category    = 4;  // Kategori
+  int32  stock       = 5;  // Stok adedi
+  string description = 6;  // Açıklama
+}
+
+// Ürün listesi yanıtı — bulk benchmark için
+// REST'te bu JSON array olarak döner; burada binary liste
+message ProductListMessage {
+  repeated ProductMessage products = 1;  // 0..N ürün
+  int32                   total    = 2;  // Toplam kayıt sayısı
+}
+
+// =============================================================
+// REQUEST TANIMLARI
+// =============================================================
+
+// Tek ürün sorgusu için request
+message GetProductRequest {
+  int64 id = 1;  // Sorgulanacak ürün ID'si
+}
+
+// Tüm ürünleri listele — şimdilik pagination yok (benchmark odaklı)
+message ListProductsRequest {
+  // Gelecekte limit/offset eklenebilir, şu an boş bırakıldı
+}
+
+// Yeni ürün oluşturma request'i
+// NOT: id alanı yok — server tarafta AtomicLong ile üretiliyor
+message CreateProductRequest {
+  string name        = 1;
+  double price       = 2;
+  string category    = 3;
+  int32  stock       = 4;
+  string description = 5;
+}
+
+// =============================================================
+// SERVICE TANIMI
+//
+// gRPC service = REST controller karşılığı.
+// Her RPC metodu = bir REST endpoint.
+//
+// Karşılaştırma:
+//   REST: HTTP GET /api/v1/products/{id}  → JSON response
+//   gRPC: GetProduct(GetProductRequest)   → ProductMessage (binary)
+//
+// HTTP/2 multiplexing: Çok sayıda eşzamanlı RPC çağrısı
+// tek bir TCP bağlantısı üzerinden HEAD-OF-LINE blocking olmadan
+// gönderilir. REST/HTTP 1.1'de her istek kendi bağlantısını bekler.
+// =============================================================
+service ProductService {
+
+  // Tek ürün getir — latency benchmarkı için
+  rpc GetProduct(GetProductRequest) returns (ProductMessage);
+
+  // Tüm ürünleri getir — throughput + payload size benchmarkı için
+  // 1000 ürünlük liste JSON vs Binary fark açıkça görünür
+  rpc ListProducts(ListProductsRequest) returns (ProductListMessage);
+
+  // Yeni ürün oluştur — write (POST) performansı için
+  rpc CreateProduct(CreateProductRequest) returns (ProductMessage);
+}
